@@ -123,6 +123,14 @@ inline float prefixMultiplier(Prefix prefix) {
   }
 }
 
+inline bool sameRange(const Measurement &a, const Measurement &b) {
+  return a.unit == b.unit &&
+         a.prefix == b.prefix &&
+         a.decimal1 == b.decimal1 &&
+         a.decimal2 == b.decimal2 &&
+         a.decimal3 == b.decimal3;
+}
+
 inline bool decode(const uint8_t *frame, Measurement &result) {
   result = Measurement{};
 
@@ -288,6 +296,8 @@ struct DmmPort {
   uint16_t bufferPos = 0;
 
   FS9721::Measurement latest;
+  FS9721::Measurement range;
+  bool haveRange = false;
 };
 
 DmmPort dmm1{ &Serial1, DMM1_RX_PIN, DMM1_TX_PIN };
@@ -323,6 +333,8 @@ void initDmm(DmmPort &dmm) {
 
   dmm.bufferPos = 0;
   dmm.latest = FS9721::Measurement{};
+  dmm.range = FS9721::Measurement{};
+  dmm.haveRange = false;
 }
 
 // =============================================================================
@@ -372,6 +384,15 @@ bool pollDmm(DmmPort &dmm, FS9721::Measurement &result) {
 
     if (FS9721::decode(&dmm.buffer[start], result)) {
       discardBytes(dmm, start + FRAME_SIZE);
+
+      if (dmm.haveRange && !FS9721::sameRange(dmm.range, result)) {
+        // Ignore the first decoded frame while autoranging changes the range.
+        dmm.range = result;
+        return false;
+      }
+
+      dmm.range = result;
+      dmm.haveRange = true;
       dmm.latest = result;
       return true;
     }
