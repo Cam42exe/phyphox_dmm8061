@@ -712,34 +712,32 @@ void setup() {
 // =============================================================================
 
 void loop() {
-  if (PhyphoxBLE::changed(CHANNEL1_DEVICE_INPUT)) {
-    const float selection = PhyphoxBLE::readChannel(CHANNEL1_DEVICE_INPUT);
-    if (selection == static_cast<float>(DeviceType::TecpelDmm8061) ||
-        selection == static_cast<float>(DeviceType::KernScale)) {
-      configureChannelDevice(
-        dmm1,
-        scale1,
-        channel1Device,
-        static_cast<DeviceType>(static_cast<uint8_t>(selection)),
-        latestValue1,
-        latestStable1,
-        haveValue1);
-    }
+  float channel1Selection;
+  float channel2Selection;
+  PhyphoxBLE::read(channel1Selection, channel2Selection);
+
+  if (channel1Selection == static_cast<float>(DeviceType::TecpelDmm8061) ||
+      channel1Selection == static_cast<float>(DeviceType::KernScale)) {
+    configureChannelDevice(
+      dmm1,
+      scale1,
+      channel1Device,
+      static_cast<DeviceType>(static_cast<uint8_t>(channel1Selection)),
+      latestValue1,
+      latestStable1,
+      haveValue1);
   }
 
-  if (PhyphoxBLE::changed(CHANNEL2_DEVICE_INPUT)) {
-    const float selection = PhyphoxBLE::readChannel(CHANNEL2_DEVICE_INPUT);
-    if (selection == static_cast<float>(DeviceType::TecpelDmm8061) ||
-        selection == static_cast<float>(DeviceType::KernScale)) {
-      configureChannelDevice(
-        dmm2,
-        scale2,
-        channel2Device,
-        static_cast<DeviceType>(static_cast<uint8_t>(selection)),
-        latestValue2,
-        latestStable2,
-        haveValue2);
-    }
+  if (channel2Selection == static_cast<float>(DeviceType::TecpelDmm8061) ||
+      channel2Selection == static_cast<float>(DeviceType::KernScale)) {
+    configureChannelDevice(
+      dmm2,
+      scale2,
+      channel2Device,
+      static_cast<DeviceType>(static_cast<uint8_t>(channel2Selection)),
+      latestValue2,
+      latestStable2,
+      haveValue2);
   }
 
   FS9721::Measurement measurement1;
