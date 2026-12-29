@@ -1,14 +1,17 @@
 #include <Arduino.h>
 #include <math.h>
 #include <phyphoxBle.h>
+#include <stdlib.h>
+#include <string.h>
 
 // =============================================================================
 // Konfiguration
 // =============================================================================
 
-static constexpr char PHYPHOX_DEVICE_NAME[] = "Tecpel DMM-8061 Dual";
+static constexpr char PHYPHOX_DEVICE_NAME[] = "KERN / Tecpel Dual";
 
 static constexpr uint32_t DMM_BAUDRATE = 2400;
+static constexpr uint32_t SCALE_BAUDRATE = 9600;
 static constexpr uint8_t FRAME_SIZE = 14;
 static constexpr uint16_t BUFFER_SIZE = FRAME_SIZE * 2;
 
@@ -16,6 +19,19 @@ static constexpr int DMM1_RX_PIN = 4;
 static constexpr int DMM1_TX_PIN = 5;
 static constexpr int DMM2_RX_PIN = 3;
 static constexpr int DMM2_TX_PIN = 21;
+static constexpr int CHANNEL1_DEVICE_INPUT = 1;
+static constexpr int CHANNEL2_DEVICE_INPUT = 2;
+
+enum class DeviceType : uint8_t {
+  TecpelDmm8061 = 0,
+  KernScale = 1
+};
+
+static constexpr const char *const DEVICE_OPTIONS[] = {
+  "Tecpel DMM-8061",
+  "KERN scale"
+};
+static constexpr float DEVICE_VALUES[] = { 0.0f, 1.0f };
 
 // =============================================================================
 // FS9721-Decoder
@@ -23,6 +39,8 @@ static constexpr int DMM2_TX_PIN = 21;
 
 float latestValue1 = 0.0f;
 float latestValue2 = 0.0f;
+float latestStable1 = 0.0f;
+float latestStable2 = 0.0f;
 
 bool haveValue1 = false;
 bool haveValue2 = false;
@@ -303,6 +321,20 @@ struct DmmPort {
 DmmPort dmm1{ &Serial1, DMM1_RX_PIN, DMM1_TX_PIN };
 DmmPort dmm2{ &Serial, DMM2_RX_PIN, DMM2_TX_PIN };
 
+struct ScalePort {
+  HardwareSerial *serial;
+  int rxPin;
+  int txPin;
+  char buffer[32];
+  size_t bufferPos = 0;
+};
+
+ScalePort scale1{ &Serial1, DMM1_RX_PIN, DMM1_TX_PIN };
+ScalePort scale2{ &Serial, DMM2_RX_PIN, DMM2_TX_PIN };
+
+DeviceType channel1Device = DeviceType::TecpelDmm8061;
+DeviceType channel2Device = DeviceType::TecpelDmm8061;
+
 // =============================================================================
 // phyphox-Experiment
 // =============================================================================
@@ -319,6 +351,12 @@ PhyphoxBleExperiment::Graph graphDmm1Time;
 PhyphoxBleExperiment::Graph graphDmm2Time;
 PhyphoxBleExperiment::Value valueDmm1;
 PhyphoxBleExperiment::Value valueDmm2;
+PhyphoxBleExperiment::Value stabilityChannel1;
+PhyphoxBleExperiment::Value stabilityChannel2;
+
+PhyphoxBleExperiment::View viewDevices;
+PhyphoxBleExperiment::Dropdown channel1DeviceSelector;
+PhyphoxBleExperiment::Dropdown channel2DeviceSelector;
 
 // =============================================================================
 // DMM initialisieren
@@ -335,6 +373,41 @@ void initDmm(DmmPort &dmm) {
   dmm.latest = FS9721::Measurement{};
   dmm.range = FS9721::Measurement{};
   dmm.haveRange = false;
+}
+
+void initScale(ScalePort &scale) {
+  scale.serial->begin(
+    SCALE_BAUDRATE,
+    SERIAL_8N1,
+    scale.rxPin,
+    scale.txPin);
+
+  scale.bufferPos = 0;
+}
+
+void configureChannelDevice(
+  DmmPort &dmm,
+  ScalePort &scale,
+  DeviceType &currentDevice,
+  DeviceType selectedDevice,
+  float &latestValue,
+  float &latestStability,
+  bool &haveValue) {
+  if (selectedDevice == currentDevice) {
+    return;
+  }
+
+  dmm.serial->end();
+  currentDevice = selectedDevice;
+  latestValue = 0.0f;
+  latestStability = 0.0f;
+  haveValue = false;
+
+  if (currentDevice == DeviceType::KernScale) {
+    initScale(scale);
+  } else {
+    initDmm(dmm);
+  }
 }
 
 // =============================================================================
@@ -433,22 +506,97 @@ bool pollDmm(DmmPort &dmm, FS9721::Measurement &result) {
   return false;
 }
 
+bool pollScale(ScalePort &scale, float &value, float &stability) {
+  while (scale.serial->available()) {
+    const char c = static_cast<char>(scale.serial->read());
+
+    if (c == '\r' || c == '\n') {
+      if (scale.bufferPos == 0) {
+        continue;
+      }
+
+      scale.buffer[scale.bufferPos] = '\0';
+
+      char cleaned[sizeof(scale.buffer)];
+      size_t cleanedPos = 0;
+      for (size_t i = 0; scale.buffer[i] != '\0'; ++i) {
+        if (scale.buffer[i] != ' ' && scale.buffer[i] != '\t') {
+          cleaned[cleanedPos++] = scale.buffer[i];
+        }
+      }
+      cleaned[cleanedPos] = '\0';
+
+      char *end;
+      const float parsedValue = strtof(cleaned, &end);
+      scale.bufferPos = 0;
+      if (end == cleaned) {
+        continue;
+      }
+
+      value = parsedValue;
+      stability = strchr(scale.buffer, 'g') != nullptr ||
+                  strchr(scale.buffer, 'G') != nullptr
+                    ? 1.0f
+                    : 0.0f;
+      return true;
+    }
+
+    if (scale.bufferPos < sizeof(scale.buffer) - 1) {
+      scale.buffer[scale.bufferPos++] = c;
+    } else {
+      scale.bufferPos = 0;
+    }
+  }
+
+  return false;
+}
+
+bool pollChannel(
+  DeviceType device,
+  DmmPort &dmm,
+  ScalePort &scale,
+  FS9721::Measurement &measurement,
+  float &latestValue,
+  float &latestStability,
+  bool &haveValue) {
+  if (device == DeviceType::KernScale) {
+    float scaleValue;
+    if (pollScale(scale, scaleValue, latestStability)) {
+      latestValue = scaleValue;
+      haveValue = true;
+      return true;
+    }
+    return false;
+  }
+
+  if (pollDmm(dmm, measurement) &&
+      measurement.valid &&
+      !isinf(measurement.value)) {
+    latestValue = measurement.value;
+    latestStability = 0.0f;
+    haveValue = true;
+    return true;
+  }
+
+  return false;
+}
+
 // =============================================================================
 // phyphox-Experiment konfigurieren
 // =============================================================================
 
 void setupPhyphoxExperiment() {
-  phyphoxExperiment.setTitle("Tecpel DMM-8061 Dual");
-  phyphoxExperiment.setCategory("Multimeter");
-  phyphoxExperiment.setDescription("Zwei Tecpel DMM-8061 Messwerte");
+  phyphoxExperiment.setTitle("KERN / Tecpel Dual");
+  phyphoxExperiment.setCategory("Messgeräte");
+  phyphoxExperiment.setDescription("Zwei konfigurierbare Messkanäle");
   phyphoxExperiment.setColor("32DB44");
 
-  // Ansicht 1: DMM1 gegen DMM2
+  // Ansicht 1: Kanal 1 gegen Kanal 2
   viewXY.setLabel("XY-Plot");
 
-  graphXY.setLabel("DMM1 vs DMM2");
-  graphXY.setLabelX("DMM1");
-  graphXY.setLabelY("DMM2");
+  graphXY.setLabel("Kanal 1 vs Kanal 2");
+  graphXY.setLabelX("Kanal 1");
+  graphXY.setLabelY("Kanal 2");
   graphXY.setXPrecision(6);
   graphXY.setYPrecision(6);
   graphXY.setStyle(STYLE_LINES);
@@ -461,13 +609,13 @@ void setupPhyphoxExperiment() {
   graphXY.setChannel(1, 2);
   viewXY.addElement(graphXY);
 
-  valueX.setLabel("Aktueller Wert DMM1 (X)");
+  valueX.setLabel("Aktueller Wert Kanal 1 (X)");
   valueX.setPrecision(6);
   valueX.setColor("32DB44");
   valueX.setChannel(1);
   viewXY.addElement(valueX);
 
-  valueY.setLabel("Aktueller Wert DMM2 (Y)");
+  valueY.setLabel("Aktueller Wert Kanal 2 (Y)");
   valueY.setPrecision(6);
   valueY.setColor("E4572E");
   valueY.setChannel(2);
@@ -478,9 +626,9 @@ void setupPhyphoxExperiment() {
   // Ansicht 2: Messwerte über die Zeit
   viewTime.setLabel("Zeit");
 
-  graphDmm1Time.setLabel("DMM1 über Zeit");
+  graphDmm1Time.setLabel("Kanal 1 über Zeit");
   graphDmm1Time.setLabelX("Zeit");
-  graphDmm1Time.setLabelY("DMM1");
+  graphDmm1Time.setLabelY("Kanal 1");
   graphDmm1Time.setXPrecision(1);
   graphDmm1Time.setYPrecision(6);
   graphDmm1Time.setStyle(STYLE_LINES);
@@ -491,9 +639,9 @@ void setupPhyphoxExperiment() {
   graphDmm1Time.setChannel(0, 1);
   viewTime.addElement(graphDmm1Time);
 
-  graphDmm2Time.setLabel("DMM2 über Zeit");
+  graphDmm2Time.setLabel("Kanal 2 über Zeit");
   graphDmm2Time.setLabelX("Zeit");
-  graphDmm2Time.setLabelY("DMM2");
+  graphDmm2Time.setLabelY("Kanal 2");
   graphDmm2Time.setXPrecision(1);
   graphDmm2Time.setYPrecision(6);
   graphDmm2Time.setStyle(STYLE_LINES);
@@ -504,19 +652,45 @@ void setupPhyphoxExperiment() {
   graphDmm2Time.setChannel(0, 2);
   viewTime.addElement(graphDmm2Time);
 
-  valueDmm1.setLabel("Aktueller Wert DMM1");
+  valueDmm1.setLabel("Aktueller Wert Kanal 1");
   valueDmm1.setPrecision(6);
   valueDmm1.setColor("32DB44");
   valueDmm1.setChannel(1);
   viewTime.addElement(valueDmm1);
 
-  valueDmm2.setLabel("Aktueller Wert DMM2");
+  valueDmm2.setLabel("Aktueller Wert Kanal 2");
   valueDmm2.setPrecision(6);
   valueDmm2.setColor("E4572E");
   valueDmm2.setChannel(2);
   viewTime.addElement(valueDmm2);
 
+  stabilityChannel1.setLabel("Kanal 1 Waagenstabilität (1 = stabil)");
+  stabilityChannel1.setPrecision(0);
+  stabilityChannel1.setChannel(3);
+  viewTime.addElement(stabilityChannel1);
+
+  stabilityChannel2.setLabel("Kanal 2 Waagenstabilität (1 = stabil)");
+  stabilityChannel2.setPrecision(0);
+  stabilityChannel2.setChannel(4);
+  viewTime.addElement(stabilityChannel2);
+
   phyphoxExperiment.addView(viewTime);
+
+  viewDevices.setLabel("Geräte");
+
+  channel1DeviceSelector.setLabel("Gerät an Kanal 1");
+  channel1DeviceSelector.setChannel(CHANNEL1_DEVICE_INPUT);
+  channel1DeviceSelector.setOptions(2, DEVICE_OPTIONS, DEVICE_VALUES);
+  channel1DeviceSelector.setDefault(static_cast<float>(DeviceType::TecpelDmm8061));
+  viewDevices.addElement(channel1DeviceSelector);
+
+  channel2DeviceSelector.setLabel("Gerät an Kanal 2");
+  channel2DeviceSelector.setChannel(CHANNEL2_DEVICE_INPUT);
+  channel2DeviceSelector.setOptions(2, DEVICE_OPTIONS, DEVICE_VALUES);
+  channel2DeviceSelector.setDefault(static_cast<float>(DeviceType::TecpelDmm8061));
+  viewDevices.addElement(channel2DeviceSelector);
+
+  phyphoxExperiment.addView(viewDevices);
 
   PhyphoxBLE::addExperiment(phyphoxExperiment);
 }
@@ -538,25 +712,52 @@ void setup() {
 // =============================================================================
 
 void loop() {
+  float channel1Selection;
+  float channel2Selection;
+  PhyphoxBLE::read(channel1Selection, channel2Selection);
+
+  if (channel1Selection == static_cast<float>(DeviceType::TecpelDmm8061) ||
+      channel1Selection == static_cast<float>(DeviceType::KernScale)) {
+    configureChannelDevice(
+      dmm1,
+      scale1,
+      channel1Device,
+      static_cast<DeviceType>(static_cast<uint8_t>(channel1Selection)),
+      latestValue1,
+      latestStable1,
+      haveValue1);
+  }
+
+  if (channel2Selection == static_cast<float>(DeviceType::TecpelDmm8061) ||
+      channel2Selection == static_cast<float>(DeviceType::KernScale)) {
+    configureChannelDevice(
+      dmm2,
+      scale2,
+      channel2Device,
+      static_cast<DeviceType>(static_cast<uint8_t>(channel2Selection)),
+      latestValue2,
+      latestStable2,
+      haveValue2);
+  }
+
   FS9721::Measurement measurement1;
   FS9721::Measurement measurement2;
 
-  const bool got1 = pollDmm(dmm1, measurement1);
-  const bool got2 = pollDmm(dmm2, measurement2);
+  const bool got1 = pollChannel(
+    channel1Device, dmm1, scale1, measurement1,
+    latestValue1, latestStable1, haveValue1);
+  const bool got2 = pollChannel(
+    channel2Device, dmm2, scale2, measurement2,
+    latestValue2, latestStable2, haveValue2);
 
-  if (got1 && measurement1.valid && !isinf(measurement1.value)) {
-    latestValue1 = measurement1.value;
-    haveValue1 = true;
-  }
-
-  if (got2 && measurement2.valid && !isinf(measurement2.value)) {
-    latestValue2 = measurement2.value;
-    haveValue2 = true;
-  }
-
-  // Sobald beide DMMs mindestens einen gültigen Wert geliefert haben,
-  // bei jeder neuen Messung das aktuelle Wertepaar senden.
+  // Send the latest pair once both channels have produced a valid reading.
   if ((got1 || got2) && haveValue1 && haveValue2) {
-    PhyphoxBLE::write(latestValue1, latestValue2);
+    PhyphoxBLE::write(
+      latestValue1,
+      latestValue2,
+      latestStable1,
+      latestStable2);
   }
+
+  PhyphoxBLE::poll();
 }
