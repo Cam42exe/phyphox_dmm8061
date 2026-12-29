@@ -255,18 +255,23 @@ async function parseExcelWorkbook(file) {
   const worksheet = parseXml(await readZipEntry(worksheetEntry), "worksheet");
   const rows = [];
 
+  let nextRowIndex = 0;
   for (const rowElement of localNameElements(worksheet, "row")) {
-    const rowNumber = Number(rowElement.getAttribute("r"));
+    const rowReference = rowElement.getAttribute("r");
+    const rowNumber = rowReference === null || rowReference === "" ? nextRowIndex + 1 : Number(rowReference);
     if (!Number.isInteger(rowNumber) || rowNumber < 1 || rowNumber > 100000) {
       throw new Error("The workbook has an invalid or excessively large row index.");
     }
-    const row = rows[rowNumber - 1] ?? (rows[rowNumber - 1] = []);
+    const rowIndex = rowNumber - 1;
+    const row = rows[rowIndex] ?? (rows[rowIndex] = []);
+    let nextColumnIndex = 0;
     for (const cell of localNameElements(rowElement, "c")) {
       const cellReference = cell.getAttribute("r");
-      const index = columnIndex(cellReference);
-      if (index >= 16384) {
+      const index = cellReference === null || cellReference === "" ? nextColumnIndex : columnIndex(cellReference);
+      if (!Number.isInteger(index) || index < 0 || index >= 16384) {
         throw new Error("The workbook contains a cell outside the supported column range.");
       }
+      nextColumnIndex = index + 1;
       const valueElement = localNameElements(cell, "v")[0];
       let value = valueElement?.textContent ?? "";
       if (cell.getAttribute("t") === "s" && value !== "") {
@@ -280,6 +285,7 @@ async function parseExcelWorkbook(file) {
       }
       row[index] = value;
     }
+    nextRowIndex = rowIndex + 1;
   }
 
   return parseTable(rows);
