@@ -104,8 +104,8 @@ function parseCsv(text) {
   for (const delimiter of [",", ";", "\t"]) {
     const candidate = parseRecords(cleanText, delimiter);
     const header = candidate[0]?.map((column) => column.trim());
-    const candidateX = header?.indexOf("myData2") ?? -1;
-    const candidateY = header?.indexOf("myData3") ?? -1;
+    const candidateX = header?.indexOf("myData1") ?? -1;
+    const candidateY = header?.indexOf("myData2") ?? -1;
     if (candidateX !== -1 && candidateY !== -1) {
       records = candidate;
       xIndex = candidateX;
@@ -115,7 +115,7 @@ function parseCsv(text) {
   }
 
   if (!records) {
-    throw new Error("Required columns myData2 and myData3 were not found in the CSV header.");
+    throw new Error("Required columns myData1 and myData2 were not found in the CSV header.");
   }
 
   const points = [];
@@ -135,7 +135,7 @@ function parseCsv(text) {
   }
 
   if (points.length === 0) {
-    throw new Error("No rows with valid numeric myData2 and myData3 values were found.");
+    throw new Error("No rows with valid numeric myData1 and myData2 values were found.");
   }
 
   const ranges = points.reduce(
@@ -212,7 +212,7 @@ async function addFiles(fileCollection) {
       flatYFiles
         .map(
           (dataset) =>
-            `${dataset.name}: myData3 is constant at ${formatNumber(dataset.ranges.minY)}; its curve will be flat. Check the CSV column if you expected varying Y values.`
+            `${dataset.name}: myData2 is constant at ${formatNumber(dataset.ranges.minY)}; its curve will be flat. Check the CSV column if you expected varying Y values.`
         )
         .join(" ")
     );
@@ -377,7 +377,7 @@ function drawChart(series) {
     class: "axis-label",
     "text-anchor": "middle"
   });
-  xLabel.textContent = `myData2${normalizeToggle.checked ? " (normalized 0–100)" : ""}`;
+  xLabel.textContent = `myData1${normalizeToggle.checked ? " (normalized 0–100)" : ""}`;
   const yLabel = svgElement("text", {
     x: 17,
     y: plot.top + plotHeight / 2,
@@ -385,7 +385,7 @@ function drawChart(series) {
     "text-anchor": "middle",
     transform: `rotate(-90 17 ${plot.top + plotHeight / 2})`
   });
-  yLabel.textContent = `myData3${normalizeToggle.checked ? " (normalized 0–100)" : ""}`;
+  yLabel.textContent = `myData2${normalizeToggle.checked ? " (normalized 0–100)" : ""}`;
   chart.append(xLabel, yLabel);
 
   for (const item of series) {
@@ -400,7 +400,7 @@ function drawChart(series) {
 
   chart.setAttribute(
     "aria-label",
-    `XY chart comparing ${series.length} ${series.length === 1 ? "file" : "files"}: myData3 versus myData2`
+    `XY chart comparing ${series.length} ${series.length === 1 ? "file" : "files"}: myData2 versus myData1`
   );
 }
 

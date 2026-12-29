@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f4f6f8">
     <meta
       name="description"
-      content="Plot myData2 against myData3 from multiple phyphox CSV files, privately in your browser."
+      content="Plot myData2 against myData1 from multiple phyphox CSV files, privately in your browser."
     >
     <title>phyphox CSV plotter</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -17,8 +17,8 @@
         document.querySelector('meta[name="theme-color"]').content = prefersDark ? "#101714" : "#f4f6f8";
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=chart-axes-3">
-    <script src="./app.js?v=chart-axes-3" defer></script>
+    <link rel="stylesheet" href="./styles.css?v=chart-axes-4">
+    <script src="./app.js?v=chart-axes-4" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -47,8 +47,8 @@
         <p class="eyebrow">A simple way to compare measurements</p>
         <h1 id="page-title">See every curve<br class="mobile-break"> on one chart.</h1>
         <p class="intro-copy">
-          Add one or more phyphox CSV files to compare <code>myData3</code> against
-          <code>myData2</code>. Nothing is uploaded or processed on a server.
+          Add one or more phyphox CSV files to plot <code>myData2</code> (Y) against
+          <code>myData1</code> (X). Nothing is uploaded or processed on a server.
         </p>
       </section>
 
@@ -70,7 +70,7 @@
             </span>
             <span class="dropzone-title">Drop your CSVs here</span>
             <span class="dropzone-copy">or <span class="browse-link">browse files</span></span>
-            <span class="file-hint">CSV files with myData2 and myData3 columns</span>
+            <span class="file-hint">CSV files with myData1 and myData2 columns</span>
           </label>
           <input id="file-input" class="visually-hidden" type="file" accept=".csv,text/csv" multiple>
 
@@ -121,7 +121,7 @@
             <h3>Your graph will appear here</h3>
             <p>Add a CSV file to see its curve. Add more files to compare them on the same axes.</p>
           </div>
-          <svg id="chart" class="chart" role="img" aria-label="Scatter plot of myData3 against myData2" hidden></svg>
+          <svg id="chart" class="chart" role="img" aria-label="Scatter plot of myData2 against myData1" hidden></svg>
           <div id="legend" class="legend" aria-label="Graph legend"></div>
         </section>
       </section>

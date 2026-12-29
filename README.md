@@ -11,7 +11,7 @@ readings; the time page also shows the KERN scale stability flag for each channe
 ## CSV plotter
 
 The `site/` directory contains a client-only CSV plotter for comparing multiple phyphox
-exports. It plots `myData3` against `myData2`, supports per-file X/Y scale multipliers, and
+exports. It plots `myData2` against `myData1`, supports per-file X/Y scale multipliers, and
 can normalize each file independently to 0–100. Raw measurements are shown by default, with
 5% axis padding and a small fallback range for constant values; normalization is optional. Its
 theme follows the browser preference by default and can be changed with the dark mode switch.
