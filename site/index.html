@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f6f8">
+    <meta
+      name="description"
+      content="Plot myData2 against myData3 from multiple phyphox CSV files, privately in your browser."
+    >
+    <title>phyphox CSV plotter</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="page-header">
+        <a class="brand" href="./" aria-label="phyphox CSV plotter home">
+          <span class="brand-mark" aria-hidden="true">xy</span>
+          <span>phyphox <span class="brand-light">CSV plotter</span></span>
+        </a>
+        <span class="privacy-note"><span aria-hidden="true"></span> Files stay on your device</span>
+      </header>
+
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">A simple way to compare measurements</p>
+        <h1 id="page-title">See every curve<br class="mobile-break"> on one chart.</h1>
+        <p class="intro-copy">
+          Add one or more phyphox CSV files to compare <code>myData3</code> against
+          <code>myData2</code>. Nothing is uploaded or processed on a server.
+        </p>
+      </section>
+
+      <section class="workspace" aria-label="CSV chart workspace">
+        <div class="controls-panel">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Your data</p>
+              <h2>Add CSV files</h2>
+            </div>
+            <span id="file-count" class="count-badge">0 files</span>
+          </div>
+
+          <label class="dropzone" id="dropzone" for="file-input" tabindex="0">
+            <span class="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5" />
+              </svg>
+            </span>
+            <span class="dropzone-title">Drop your CSVs here</span>
+            <span class="dropzone-copy">or <span class="browse-link">browse files</span></span>
+            <span class="file-hint">CSV files with myData2 and myData3 columns</span>
+          </label>
+          <input id="file-input" class="visually-hidden" type="file" accept=".csv,text/csv" multiple>
+
+          <div class="settings">
+            <label class="toggle-row" for="normalize-toggle">
+              <span class="toggle-copy">
+                <span class="toggle-title">Normalize each file</span>
+                <span class="toggle-hint">Map X and Y independently to 0–100</span>
+              </span>
+              <input id="normalize-toggle" type="checkbox" checked>
+              <span class="toggle-ui" aria-hidden="true"></span>
+            </label>
+            <p class="normalization-note">
+              Normalization compares curve shapes, not absolute values. Turn it off to plot raw measurements.
+            </p>
+          </div>
+
+          <div class="file-list-heading">
+            <h3>Loaded files</h3>
+            <button id="clear-button" class="text-button" type="button" disabled>Clear all</button>
+          </div>
+          <ul id="file-list" class="file-list" aria-label="Loaded CSV files"></ul>
+          <p id="status" class="status-message" role="status" aria-live="polite">
+            Choose CSV files to start plotting.
+          </p>
+        </div>
+
+        <section class="chart-panel" aria-labelledby="chart-title">
+          <div class="chart-heading">
+            <div>
+              <p class="eyebrow">XY comparison</p>
+              <h2 id="chart-title">Your chart</h2>
+            </div>
+            <span id="point-count" class="point-count">No data yet</span>
+          </div>
+          <div id="chart-empty" class="chart-empty">
+            <span class="empty-graphic" aria-hidden="true">
+              <svg viewBox="0 0 140 100" fill="none">
+                <path d="M20 12v70h105" />
+                <path class="grid-line" d="M20 58h105M20 35h105M48 12v70M76 12v70M104 12v70" />
+                <path class="sample-line" d="M27 70c14-2 12-31 27-28s13 24 28 13 17-31 34-30" />
+                <circle cx="27" cy="70" r="3" />
+                <circle cx="54" cy="42" r="3" />
+                <circle cx="82" cy="55" r="3" />
+                <circle cx="116" cy="25" r="3" />
+              </svg>
+            </span>
+            <h3>Your graph will appear here</h3>
+            <p>Add a CSV file to see its curve. Add more files to compare them on the same axes.</p>
+          </div>
+          <svg id="chart" class="chart" role="img" aria-label="Scatter plot of myData3 against myData2" hidden></svg>
+          <div id="legend" class="legend" aria-label="Graph legend"></div>
+        </section>
+      </section>
+
+      <footer class="page-footer">
+        <span>Made for phyphox CSV exports</span>
+        <span>Private by design · No account · No upload</span>
+      </footer>
+    </main>
+  </body>
+</html>

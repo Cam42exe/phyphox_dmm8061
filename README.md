@@ -8,6 +8,15 @@ In phyphox, open the **Geräte** page and select the device connected to each ch
 channels default to the Tecpel DMM-8061. The **XY-Plot** and **Zeit** pages show the latest
 readings; the time page also shows the KERN scale stability flag for each channel.
 
+## CSV plotter
+
+The `site/` directory contains a client-only CSV plotter for comparing multiple phyphox
+exports. It plots `myData3` against `myData2`, supports per-file X/Y scale multipliers, and
+can normalize each file independently to 0–100. Files are processed locally in the browser.
+
+The GitHub Actions workflow in `.github/workflows/pages.yml` deploys the site from `site/`
+to GitHub Pages when changes are pushed to `main`.
+
 | Channel | RX pin | TX pin |
 | --- | ---: | ---: |
 | 1 | GPIO 4 | GPIO 5 |
