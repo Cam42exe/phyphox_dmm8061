@@ -138,7 +138,17 @@ function parseCsv(text) {
     throw new Error("No rows with valid numeric myData2 and myData3 values were found.");
   }
 
-  return { points, skippedRows };
+  const ranges = points.reduce(
+    (current, point) => ({
+      minX: Math.min(current.minX, point.x),
+      maxX: Math.max(current.maxX, point.x),
+      minY: Math.min(current.minY, point.y),
+      maxY: Math.max(current.maxY, point.y)
+    }),
+    { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
+  );
+
+  return { points, skippedRows, ranges };
 }
 
 function setStatus(message, kind = "") {
@@ -173,6 +183,7 @@ async function addFiles(fileCollection) {
         color: colorForIndex(nextId),
         points: parsed.points,
         skippedRows: parsed.skippedRows,
+        ranges: parsed.ranges,
         scaleX: 1,
         scaleY: 1
       };
@@ -185,18 +196,27 @@ async function addFiles(fileCollection) {
   }
 
   render();
-  if (failures.length > 0) {
-    setStatus(failures.join(" "), added.length > 0 ? "" : "error");
-  } else {
-    const rowWarning = added.reduce((sum, dataset) => sum + dataset.skippedRows, 0);
-    const successMessage = `${added.length} file${added.length === 1 ? "" : "s"} added.`;
-    setStatus(
-      rowWarning > 0
-        ? `${successMessage} Skipped ${rowWarning} row${rowWarning === 1 ? "" : "s"} with invalid X or Y values.`
-        : successMessage,
-      "success"
+  const messages = [];
+  if (added.length > 0) {
+    messages.push(`${added.length} file${added.length === 1 ? "" : "s"} added.`);
+  }
+
+  const rowWarning = added.reduce((sum, dataset) => sum + dataset.skippedRows, 0);
+  if (rowWarning > 0) {
+    messages.push(`Skipped ${rowWarning} row${rowWarning === 1 ? "" : "s"} with invalid X or Y values.`);
+  }
+
+  const flatYFiles = added.filter((dataset) => dataset.ranges.minY === dataset.ranges.maxY);
+  if (flatYFiles.length > 0) {
+    messages.push(
+      flatYFiles
+        .map((dataset) => `${dataset.name}: myData3 is constant at ${formatNumber(dataset.ranges.minY)}; its curve will be flat.`)
+        .join(" ")
     );
   }
+
+  messages.push(...failures);
+  setStatus(messages.join(" "), added.length > 0 ? "success" : "error");
 }
 
 function normalize(value, minimum, maximum) {
