@@ -210,13 +210,19 @@ async function addFiles(fileCollection) {
   if (flatYFiles.length > 0) {
     messages.push(
       flatYFiles
-        .map((dataset) => `${dataset.name}: myData3 is constant at ${formatNumber(dataset.ranges.minY)}; its curve will be flat.`)
+        .map(
+          (dataset) =>
+            `${dataset.name}: myData3 is constant at ${formatNumber(dataset.ranges.minY)}; its curve will be flat. Check the CSV column if you expected varying Y values.`
+        )
         .join(" ")
     );
   }
 
   messages.push(...failures);
-  setStatus(messages.join(" "), added.length > 0 ? "success" : "error");
+  setStatus(
+    messages.join(" "),
+    added.length === 0 ? "error" : flatYFiles.length > 0 ? "warning" : "success"
+  );
 }
 
 function normalize(value, minimum, maximum) {
@@ -254,16 +260,12 @@ function getBounds(series) {
     }
   }
 
-  if (bounds.minX === bounds.maxX) {
-    const padding = Math.abs(bounds.minX) * 0.05 || 1;
-    bounds.minX -= padding;
-    bounds.maxX += padding;
-  }
-  if (bounds.minY === bounds.maxY) {
-    const padding = Math.abs(bounds.minY) * 0.05 || 1;
-    bounds.minY -= padding;
-    bounds.maxY += padding;
-  }
+  const xPadding = (bounds.maxX - bounds.minX) * 0.05 || Math.abs(bounds.minX) * 0.05 || 0.05;
+  const yPadding = (bounds.maxY - bounds.minY) * 0.05 || Math.abs(bounds.minY) * 0.05 || 0.05;
+  bounds.minX -= xPadding;
+  bounds.maxX += xPadding;
+  bounds.minY -= yPadding;
+  bounds.maxY += yPadding;
   return bounds;
 }
 

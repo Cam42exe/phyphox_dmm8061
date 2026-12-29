@@ -17,6 +17,7 @@
   --text-disabled: #b1bab8;
   --text-error: #a34040;
   --text-success: #287760;
+  --text-warning: #825c16;
   --border: #e5eaee;
   --border-soft: #edf0f1;
   --border-card: #e9eeec;
@@ -60,6 +61,7 @@
   --text-disabled: #75827c;
   --text-error: #f1aaa4;
   --text-success: #8fd9b2;
+  --text-warning: #e5c26c;
   --border: #304039;
   --border-soft: #2b3932;
   --border-card: #35433d;
@@ -641,6 +643,10 @@ h2 {
   color: var(--text-success);
 }
 
+.status-message[data-kind="warning"] {
+  color: var(--text-warning);
+}
+
 .chart-panel {
   display: flex;
   min-height: 610px;
@@ -676,7 +682,6 @@ h2 {
 }
 
 .chart-empty {
-  display: flex;
   min-height: 435px;
   flex: 1;
   flex-direction: column;
@@ -686,8 +691,8 @@ h2 {
   text-align: center;
 }
 
-.chart-empty[hidden] {
-  display: none;
+.chart-empty:not([hidden]) {
+  display: flex;
 }
 
 .empty-graphic {
