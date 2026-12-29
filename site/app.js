@@ -104,8 +104,8 @@ function parseCsv(text) {
   for (const delimiter of [",", ";", "\t"]) {
     const candidate = parseRecords(cleanText, delimiter);
     const header = candidate[0]?.map((column) => column.trim());
-    const candidateX = header?.indexOf("myData2") ?? -1;
-    const candidateY = header?.indexOf("myData3") ?? -1;
+    const candidateX = header?.indexOf("myData1") ?? -1;
+    const candidateY = header?.indexOf("myData2") ?? -1;
     if (candidateX !== -1 && candidateY !== -1) {
       records = candidate;
       xIndex = candidateX;
@@ -212,7 +212,7 @@ async function addFiles(fileCollection) {
       flatYFiles
         .map(
           (dataset) =>
-            `${dataset.name}: myData3 is constant at ${formatNumber(dataset.ranges.minY)}; its curve will be flat. Check the CSV column if you expected varying Y values.`
+            `${dataset.name}: myData2 is constant at ${formatNumber(dataset.ranges.minY)}; its curve will be flat. Check the CSV column if you expected varying Y values.`
         )
         .join(" ")
     );
