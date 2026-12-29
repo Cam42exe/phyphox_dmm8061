@@ -12,7 +12,8 @@ readings; the time page also shows the KERN scale stability flag for each channe
 
 The `site/` directory contains a client-only CSV plotter for comparing multiple phyphox
 exports. It plots `myData3` against `myData2`, supports per-file X/Y scale multipliers, and
-can normalize each file independently to 0–100. Files are processed locally in the browser.
+can normalize each file independently to 0–100. Its theme follows the browser preference by
+default and can be changed with the dark mode switch. Files are processed locally in the browser.
 
 The GitHub Actions workflow in `.github/workflows/pages.yml` deploys the site from `site/`
 to GitHub Pages when changes are pushed to `main`.

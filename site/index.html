@@ -10,6 +10,13 @@
     >
     <title>phyphox CSV plotter</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <script>
+      (() => {
+        const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+        document.documentElement.dataset.theme = prefersDark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = prefersDark ? "#101714" : "#f4f6f8";
+      })();
+    </script>
     <link rel="stylesheet" href="./styles.css">
     <script src="./app.js" defer></script>
   </head>
@@ -20,7 +27,20 @@
           <span class="brand-mark" aria-hidden="true">xy</span>
           <span>phyphox <span class="brand-light">CSV plotter</span></span>
         </a>
-        <span class="privacy-note"><span aria-hidden="true"></span> Files stay on your device</span>
+        <div class="header-actions">
+          <span class="privacy-note"><span aria-hidden="true"></span> Files stay on your device</span>
+          <button
+            id="theme-toggle"
+            class="theme-toggle"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            aria-label="Dark mode"
+          >
+            <span class="theme-label">Dark mode</span>
+            <span class="theme-switch" aria-hidden="true"><span></span></span>
+          </button>
+        </div>
       </header>
 
       <section class="intro" aria-labelledby="page-title">

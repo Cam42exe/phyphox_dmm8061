@@ -14,6 +14,7 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const fileInput = document.querySelector("#file-input");
 const dropzone = document.querySelector("#dropzone");
+const themeToggle = document.querySelector("#theme-toggle");
 const normalizeToggle = document.querySelector("#normalize-toggle");
 const fileList = document.querySelector("#file-list");
 const fileCount = document.querySelector("#file-count");
@@ -26,6 +27,14 @@ const legend = document.querySelector("#legend");
 
 let nextId = 0;
 let datasets = [];
+const colorSchemePreference = window.matchMedia?.("(prefers-color-scheme: dark)");
+let themeWasManuallyChanged = false;
+
+function setTheme(isDark) {
+  document.documentElement.dataset.theme = isDark ? "dark" : "light";
+  themeToggle.setAttribute("aria-checked", String(isDark));
+  document.querySelector('meta[name="theme-color"]').content = isDark ? "#101714" : "#f4f6f8";
+}
 
 function colorForIndex(index) {
   return COLORS[index] ?? `hsl(${(index * 137.508) % 360} 58% 42%)`;
@@ -475,6 +484,19 @@ function render() {
   renderFiles();
   renderChart();
 }
+
+setTheme(document.documentElement.dataset.theme === "dark");
+
+themeToggle.addEventListener("click", () => {
+  themeWasManuallyChanged = true;
+  setTheme(themeToggle.getAttribute("aria-checked") !== "true");
+});
+
+colorSchemePreference?.addEventListener?.("change", (event) => {
+  if (!themeWasManuallyChanged) {
+    setTheme(event.matches);
+  }
+});
 
 fileInput.addEventListener("change", (event) => {
   addFiles(event.target.files);
