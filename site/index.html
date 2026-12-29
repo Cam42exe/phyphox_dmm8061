@@ -17,8 +17,8 @@
         document.querySelector('meta[name="theme-color"]').content = prefersDark ? "#101714" : "#f4f6f8";
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=chart-axes-4">
-    <script src="./app.js?v=chart-axes-4" defer></script>
+    <link rel="stylesheet" href="./styles.css?v=file-import-2">
+    <script src="./app.js?v=file-import-2" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -70,9 +70,15 @@
             </span>
             <span class="dropzone-title">Drop your CSVs here</span>
             <span class="dropzone-copy">or <span class="browse-link">browse files</span></span>
-            <span class="file-hint">CSV files with myData1 and myData2 columns</span>
+            <span class="file-hint">CSV, phyphox ZIP, or Excel workbook (.xlsx / .xlsm)</span>
           </label>
-          <input id="file-input" class="visually-hidden" type="file" accept=".csv,text/csv" multiple>
+          <input
+            id="file-input"
+            class="visually-hidden"
+            type="file"
+            accept=".csv,.zip,.xlsx,.xlsm,text/csv,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12"
+            multiple
+          >
 
           <div class="settings">
             <label class="toggle-row" for="normalize-toggle">

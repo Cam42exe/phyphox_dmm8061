@@ -15,7 +15,9 @@ exports. It plots `myData2` against `myData1`, supports per-file X/Y scale multi
 can normalize each file independently to 0–100. Raw measurements are shown by default, with
 5% axis padding and a small fallback range for constant values; normalization is optional. Its
 theme follows the browser preference by default and can be changed with the dark mode switch.
-Files are processed locally in the browser.
+Upload CSV files directly, phyphox ZIP exports (the plotter reads `mySet.csv` inside), or
+Excel `.xlsx`/`.xlsm` workbooks (the first worksheet is used). Files are processed locally
+in the browser; legacy `.xls` workbooks are not supported.
 
 The GitHub Actions workflow in `.github/workflows/pages.yml` deploys the site from `site/`
 to GitHub Pages when changes are pushed to `main`.

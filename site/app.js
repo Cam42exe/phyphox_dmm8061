@@ -10,8 +10,21 @@ const COLORS = [
   "#3e8dba",
   "#cb5d59"
 ];
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = 30 * 1024 * 1024;
+const MAX_CSV_SIZE = 10 * 1024 * 1024;
+const MAX_ARCHIVE_UNCOMPRESSED_SIZE = 50 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES = 2048;
+const MAX_ARCHIVE_ENTRY_SIZE = 10 * 1024 * 1024;
 const SVG_NS = "http://www.w3.org/2000/svg";
+const UTF8 = new TextDecoder();
+const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true });
+const CRC32_TABLE = Uint32Array.from({ length: 256 }, (_, value) => {
+  let remainder = value;
+  for (let bit = 0; bit < 8; bit += 1) {
+    remainder = (remainder & 1) !== 0 ? (remainder >>> 1) ^ 0xedb88320 : remainder >>> 1;
+  }
+  return remainder >>> 0;
+});
 const fileInput = document.querySelector("#file-input");
 const dropzone = document.querySelector("#dropzone");
 const themeToggle = document.querySelector("#theme-toggle");
@@ -95,37 +108,28 @@ function parseRecords(text, delimiter) {
   return records;
 }
 
-function parseCsv(text) {
-  const cleanText = text.replace(/^\uFEFF/, "");
-  let records;
+function parseTable(records) {
   let xIndex;
   let yIndex;
 
-  for (const delimiter of [",", ";", "\t"]) {
-    const candidate = parseRecords(cleanText, delimiter);
-    const header = candidate[0]?.map((column) => column.trim());
-    const candidateX = header?.indexOf("myData1") ?? -1;
-    const candidateY = header?.indexOf("myData2") ?? -1;
-    if (candidateX !== -1 && candidateY !== -1) {
-      records = candidate;
-      xIndex = candidateX;
-      yIndex = candidateY;
-      break;
-    }
-  }
+  const header = records[0]?.map((column) => String(column ?? "").trim());
+  xIndex = header?.indexOf("myData1") ?? -1;
+  yIndex = header?.indexOf("myData2") ?? -1;
 
-  if (!records) {
-    throw new Error("Required columns myData1 and myData2 were not found in the CSV header.");
+  if (xIndex === -1 || yIndex === -1) {
+    throw new Error("Required columns myData1 and myData2 were not found in the data.");
   }
 
   const points = [];
   let skippedRows = 0;
 
   for (const row of records.slice(1)) {
-    const rawX = row[xIndex]?.trim() ?? "";
-    const rawY = row[yIndex]?.trim() ?? "";
-    const x = rawX === "" ? NaN : Number(rawX);
-    const y = rawY === "" ? NaN : Number(rawY);
+    const rawX = row[xIndex];
+    const rawY = row[yIndex];
+    const xText = typeof rawX === "string" ? rawX.trim() : rawX;
+    const yText = typeof rawY === "string" ? rawY.trim() : rawY;
+    const x = xText === "" || xText == null ? NaN : Number(xText);
+    const y = yText === "" || yText == null ? NaN : Number(yText);
 
     if (Number.isFinite(x) && Number.isFinite(y)) {
       points.push({ x, y });
@@ -151,6 +155,335 @@ function parseCsv(text) {
   return { points, skippedRows, ranges };
 }
 
+function parseCsv(text) {
+  const cleanText = text.replace(/^\uFEFF/, "");
+  let lastError;
+
+  for (const delimiter of [",", ";", "\t"]) {
+    const records = parseRecords(cleanText, delimiter);
+    const header = records[0]?.map((column) => column.trim());
+    if (header?.includes("myData1") && header.includes("myData2")) {
+      return parseTable(records);
+    }
+  }
+
+  try {
+    return parseTable(parseRecords(cleanText, ","));
+  } catch (error) {
+    lastError = error;
+  }
+  throw lastError;
+}
+
+function localNameElements(parent, localName) {
+  return Array.from(parent.getElementsByTagNameNS("*", localName));
+}
+
+function parseXml(bytes, description) {
+  const xml = new DOMParser().parseFromString(UTF8_FATAL.decode(bytes), "application/xml");
+  if (xml.getElementsByTagName("parsererror").length > 0) {
+    throw new Error(`The ${description} XML is malformed.`);
+  }
+  return xml;
+}
+
+function resolveArchivePath(basePath, target) {
+  const parts = (target.startsWith("/") ? target.slice(1) : `${basePath}/${target}`)
+    .split("/")
+    .reduce((result, part) => {
+      if (part === "" || part === ".") {
+        return result;
+      }
+      if (part === "..") {
+        result.pop();
+      } else {
+        result.push(part);
+      }
+      return result;
+    }, []);
+  return parts.join("/");
+}
+
+function columnIndex(cellReference) {
+  const letters = /^[A-Z]+/i.exec(cellReference)?.[0];
+  if (!letters) {
+    throw new Error("The workbook contains a cell with an invalid reference.");
+  }
+  return [...letters.toUpperCase()].reduce((column, letter) => column * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+}
+
+function crc32(bytes) {
+  let checksum = 0xffffffff;
+  for (const byte of bytes) {
+    checksum = (checksum >>> 8) ^ CRC32_TABLE[(checksum ^ byte) & 0xff];
+  }
+  return (checksum ^ 0xffffffff) >>> 0;
+}
+
+async function parseExcelWorkbook(file) {
+  const entries = await readZipArchive(new Uint8Array(await file.arrayBuffer()));
+  const workbookEntry = entries.get("xl/workbook.xml");
+  const relationshipEntry = entries.get("xl/_rels/workbook.xml.rels");
+  if (!workbookEntry || !relationshipEntry) {
+    throw new Error("This is not a supported Excel workbook.");
+  }
+
+  const workbook = parseXml(await readZipEntry(workbookEntry), "workbook");
+  const relationships = parseXml(await readZipEntry(relationshipEntry), "workbook relationship");
+  const firstSheet = localNameElements(workbook, "sheet")[0];
+  const relationshipId = firstSheet?.getAttributeNS(
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "id"
+  );
+  const sheetRelationship = localNameElements(relationships, "Relationship").find(
+    (relationship) => relationship.getAttribute("Id") === relationshipId
+  );
+  const sheetPath = sheetRelationship
+    ? resolveArchivePath("xl", sheetRelationship.getAttribute("Target"))
+    : "";
+  const worksheetEntry = entries.get(sheetPath);
+  if (!worksheetEntry) {
+    throw new Error("The first worksheet could not be found in the workbook.");
+  }
+
+  const sharedStringsEntry = entries.get("xl/sharedStrings.xml");
+  const sharedStrings = sharedStringsEntry
+    ? localNameElements(parseXml(await readZipEntry(sharedStringsEntry), "shared strings"), "si").map(
+        (item) => localNameElements(item, "t").map((text) => text.textContent).join("")
+      )
+    : [];
+  const worksheet = parseXml(await readZipEntry(worksheetEntry), "worksheet");
+  const rows = [];
+
+  for (const rowElement of localNameElements(worksheet, "row")) {
+    const rowNumber = Number(rowElement.getAttribute("r"));
+    if (!Number.isInteger(rowNumber) || rowNumber < 1 || rowNumber > 100000) {
+      throw new Error("The workbook has an invalid or excessively large row index.");
+    }
+    const row = rows[rowNumber - 1] ?? (rows[rowNumber - 1] = []);
+    for (const cell of localNameElements(rowElement, "c")) {
+      const cellReference = cell.getAttribute("r");
+      const index = columnIndex(cellReference);
+      if (index >= 16384) {
+        throw new Error("The workbook contains a cell outside the supported column range.");
+      }
+      const valueElement = localNameElements(cell, "v")[0];
+      let value = valueElement?.textContent ?? "";
+      if (cell.getAttribute("t") === "s" && value !== "") {
+        const sharedString = sharedStrings[Number(value)];
+        if (sharedString === undefined) {
+          throw new Error("The workbook references a missing shared string.");
+        }
+        value = sharedString;
+      } else if (cell.getAttribute("t") === "inlineStr") {
+        value = localNameElements(cell, "t").map((text) => text.textContent).join("");
+      }
+      row[index] = value;
+    }
+  }
+
+  return parseTable(rows);
+}
+
+function findZipDirectory(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const minimumOffset = Math.max(0, bytes.length - 22 - 0xffff);
+  let endOffset = -1;
+
+  for (let offset = bytes.length - 22; offset >= minimumOffset; offset -= 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) {
+      endOffset = offset;
+      break;
+    }
+  }
+  if (endOffset < 0) {
+    throw new Error("The ZIP archive directory could not be found.");
+  }
+
+  const diskNumber = view.getUint16(endOffset + 4, true);
+  const directoryDisk = view.getUint16(endOffset + 6, true);
+  const diskEntryCount = view.getUint16(endOffset + 8, true);
+  const entryCount = view.getUint16(endOffset + 10, true);
+  const directorySize = view.getUint32(endOffset + 12, true);
+  const directoryOffset = view.getUint32(endOffset + 16, true);
+  const commentLength = view.getUint16(endOffset + 20, true);
+  if (
+    diskNumber !== 0 ||
+    directoryDisk !== 0 ||
+    diskEntryCount !== entryCount ||
+    entryCount === 0xffff ||
+    directorySize === 0xffffffff ||
+    directoryOffset === 0xffffffff ||
+    endOffset + 22 + commentLength > bytes.length
+  ) {
+    throw new Error("Multi-disk and ZIP64 archives are not supported.");
+  }
+  if (entryCount > MAX_ARCHIVE_ENTRIES || directoryOffset + directorySize > endOffset) {
+    throw new Error("The ZIP archive is invalid or contains too many files.");
+  }
+  return { view, entryCount, directoryOffset, directorySize };
+}
+
+async function inflateRaw(data) {
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("This browser cannot open compressed archives. Try a current version of Chrome, Edge, Firefox, or Safari.");
+  }
+
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const chunks = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    length += value.length;
+    if (length > MAX_ARCHIVE_ENTRY_SIZE) {
+      await reader.cancel();
+      throw new Error("A file inside the archive is larger than the 10 MB limit.");
+    }
+    chunks.push(value);
+  }
+
+  const output = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return output;
+}
+
+async function readZipEntry(entry) {
+  const { bytes, view } = entry;
+  const offset = entry.localHeaderOffset;
+  if (offset + 30 > bytes.length || view.getUint32(offset, true) !== 0x04034b50) {
+    throw new Error("A file inside the ZIP archive has an invalid header.");
+  }
+  const localMethod = view.getUint16(offset + 8, true);
+  const fileNameLength = view.getUint16(offset + 26, true);
+  const extraLength = view.getUint16(offset + 28, true);
+  const dataOffset = offset + 30 + fileNameLength + extraLength;
+  const dataEnd = dataOffset + entry.compressedSize;
+  if (localMethod !== entry.method || dataEnd > bytes.length) {
+    throw new Error("A file inside the ZIP archive is incomplete or has inconsistent metadata.");
+  }
+
+  const compressed = bytes.subarray(dataOffset, dataEnd);
+  if (entry.method === 0) {
+    if (entry.compressedSize !== entry.uncompressedSize) {
+      throw new Error("A stored file inside the ZIP archive has an invalid size.");
+    }
+    if (crc32(compressed) !== entry.crc32) {
+      throw new Error("A file inside the ZIP archive failed its integrity check.");
+    }
+    return compressed;
+  }
+  const output = await inflateRaw(compressed);
+  if (output.length !== entry.uncompressedSize || crc32(output) !== entry.crc32) {
+    throw new Error("A file inside the ZIP archive failed its integrity check.");
+  }
+  return output;
+}
+
+async function readZipArchive(bytes) {
+  const { view, entryCount, directoryOffset, directorySize } = findZipDirectory(bytes);
+  const entries = new Map();
+  let offset = directoryOffset;
+  let totalUncompressedSize = 0;
+
+  for (let index = 0; index < entryCount; index += 1) {
+    if (offset + 46 > directoryOffset + directorySize || view.getUint32(offset, true) !== 0x02014b50) {
+      throw new Error("The ZIP archive contains an invalid file directory.");
+    }
+    const flags = view.getUint16(offset + 8, true);
+    const method = view.getUint16(offset + 10, true);
+    const expectedCrc32 = view.getUint32(offset + 16, true);
+    const compressedSize = view.getUint32(offset + 20, true);
+    const uncompressedSize = view.getUint32(offset + 24, true);
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const localHeaderOffset = view.getUint32(offset + 42, true);
+    const recordEnd = offset + 46 + nameLength + extraLength + commentLength;
+    if (recordEnd > directoryOffset + directorySize) {
+      throw new Error("The ZIP archive contains an incomplete file entry.");
+    }
+    if ((flags & 1) !== 0 || (method !== 0 && method !== 8)) {
+      throw new Error("Encrypted ZIP files and unsupported compression methods are not supported.");
+    }
+    if (
+      compressedSize === 0xffffffff ||
+      uncompressedSize === 0xffffffff ||
+      localHeaderOffset === 0xffffffff ||
+      uncompressedSize > MAX_ARCHIVE_ENTRY_SIZE
+    ) {
+      throw new Error("ZIP64 files and files larger than 10 MB are not supported.");
+    }
+    totalUncompressedSize += uncompressedSize;
+    if (totalUncompressedSize > MAX_ARCHIVE_UNCOMPRESSED_SIZE) {
+      throw new Error("The ZIP archive expands beyond the 50 MB limit.");
+    }
+
+    const nameBytes = bytes.subarray(offset + 46, offset + 46 + nameLength);
+    const name = (flags & 0x800) !== 0 ? UTF8_FATAL.decode(nameBytes) : UTF8.decode(nameBytes);
+    if (!name.endsWith("/")) {
+      if (entries.has(name)) {
+        throw new Error(`The ZIP archive has duplicate file names: ${name}`);
+      }
+      entries.set(name, {
+        bytes,
+        view,
+        name,
+        method,
+        crc32: expectedCrc32,
+        compressedSize,
+        uncompressedSize,
+        localHeaderOffset
+      });
+    }
+    offset = recordEnd;
+  }
+
+  if (offset !== directoryOffset + directorySize) {
+    throw new Error("The ZIP archive file directory has an invalid size.");
+  }
+  return entries;
+}
+
+async function parseZipCsv(file) {
+  const entries = await readZipArchive(new Uint8Array(await file.arrayBuffer()));
+  const matches = [...entries.values()].filter((entry) => entry.name.split("/").at(-1).toLowerCase() === "myset.csv");
+  if (matches.length === 0) {
+    throw new Error("No mySet.csv file was found inside this ZIP archive.");
+  }
+  if (matches.length > 1) {
+    throw new Error("More than one mySet.csv file was found; please upload an archive with a single measurement set.");
+  }
+  const csvBytes = await readZipEntry(matches[0]);
+  return parseCsv(UTF8_FATAL.decode(csvBytes));
+}
+
+async function parseUpload(file) {
+  const extension = file.name.split(".").pop().toLowerCase();
+  if (extension === "csv") {
+    if (file.size > MAX_CSV_SIZE) {
+      throw new Error("CSV files must be 10 MB or smaller.");
+    }
+    return parseCsv(await file.text());
+  }
+  if (extension === "zip") {
+    return parseZipCsv(file);
+  }
+  if (extension === "xlsx" || extension === "xlsm") {
+    return parseExcelWorkbook(file);
+  }
+  if (extension === "xls") {
+    throw new Error("Legacy .xls workbooks are not supported. Save the file as .xlsx and try again.");
+  }
+  throw new Error("Choose a CSV, a ZIP containing mySet.csv, or an .xlsx/.xlsm workbook.");
+}
+
 function setStatus(message, kind = "") {
   status.textContent = message;
   if (kind) {
@@ -171,12 +504,12 @@ async function addFiles(fileCollection) {
 
   for (const file of files) {
     if (file.size > MAX_FILE_SIZE) {
-      failures.push(`${file.name}: files must be 10 MB or smaller.`);
+      failures.push(`${file.name}: files must be 30 MB or smaller.`);
       continue;
     }
 
     try {
-      const parsed = parseCsv(await file.text());
+      const parsed = await parseUpload(file);
       const dataset = {
         id: nextId,
         name: file.name || `Dataset ${nextId + 1}`,
